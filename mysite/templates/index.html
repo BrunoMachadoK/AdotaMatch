@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AdotaMatch - Adoção Consciente de Cães e Gatos</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <style>
+    .navbar-adota {
+      background: #1f3b57;
+    }
+
+    .hero {
+      background: #1f3b57;
+      color: #fff;
+    }
+
+    .form-label {
+      font-weight: 600;
+    }
+
+    .foto-animal {
+      height: 220px;
+      object-fit: cover;
+      width: 100%;
+    }
+
+    .carousel-control-prev,
+    .carousel-control-next {
+      width: 14%;
+    }
+
+    .carousel-control-prev-icon,
+    .carousel-control-next-icon {
+      background-color: rgba(0, 0, 0, .55);
+      border-radius: 50%;
+      padding: 1.1rem;
+      background-size: 55%;
+    }
+
+    .secao {
+      margin-bottom: 3rem;
+    }
+
+    @media (min-width: 768px) {
+      .secao {
+        margin-bottom: 4.5rem;
+      }
+    }
+
+    #mapa-casos {
+      height: 420px;
+      border-radius: .5rem;
+    }
+
+    .popup-caso {
+      max-width: 260px;
+    }
+
+    .popup-caso img {
+      width: 72px;
+      height: 72px;
+      object-fit: cover;
+      border-radius: 4px;
+      margin: 2px;
+    }
+  </style>
+</head>
+
+<body class="bg-light">
+
+  {% macro foto_ou_carrossel(animal, prefixo) %}
+  {% set alt_base = animal.especie ~ ' ' ~ animal.nome ~ ', ' ~ animal.raca ~ ', porte ' ~ animal.porte %}
+  {% set padrao = 'https://images.unsplash.com/photo-1573865526739-10659fec78a5?w=500' if animal.especie == 'Gato' else
+  'https://images.unsplash.com/photo-1543466835-00a7907e9de1?w=500' %}
+  {% if animal.fotos|length > 1 %}
+  {% set cid = prefixo ~ '-carrossel-' ~ animal.id %}
+  <div id="{{ cid }}" class="carousel slide card-img-top" aria-label="Fotos de {{ animal.nome }}">
+    <div class="carousel-inner">
+      {% for foto in animal.fotos %}
+      <div class="carousel-item {% if loop.first %}active{% endif %}">
+        <img src="{{ foto }}" class="d-block foto-animal"
+          alt="Foto {{ loop.index }} de {{ loop.length }}: {{ alt_base }}"
+          onerror="this.onerror=null;this.src='{{ padrao }}';">
+      </div>
+      {% endfor %}
+    </div>
+    <button class="carousel-control-prev" type="button" data-bs-target="#{{ cid }}" data-bs-slide="prev">
+      <span class="carousel-control-prev-icon" aria-hidden="true"></span>
+      <span class="visually-hidden">Foto anterior</span>
+    </button>
+    <button class="carousel-control-next" type="button" data-bs-target="#{{ cid }}" data-bs-slide="next">
+      <span class="carousel-control-next-icon" aria-hidden="true"></span>
+      <span class="visually-hidden">Próxima foto</span>
+    </button>
+  </div>
+  {% else %}
+  <img src="{{ animal.fotos[0] }}" class="card-img-top foto-animal" alt="Foto de {{ alt_base }}"
+    onerror="this.onerror=null;this.src='{{ padrao }}';">
+  {% endif %}
+  {% endmacro %}
+
+  {% macro card_animal(animal, prefixo, compat=None) %}
+  <div class="col-12 col-sm-6 col-lg-4">
+    <div class="card h-100 shadow-sm">
+      {{ foto_ou_carrossel(animal, prefixo) }}
+      <div class="card-body">
+        <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
+          <h3 class="h5 card-title mb-0">{{ animal.nome }}</h3>
+          {% if compat is not none %}
+          {% set cor = 'bg-success' if compat >= 75 else ('bg-warning text-dark' if compat >= 50 else 'bg-danger') %}
+          <span class="badge {{ cor }} fs-6 text-nowrap">{{ compat }}% compatível</span>
+          {% endif %}
+        </div>
+        <p class="mb-2">
+          <span class="badge {{ 'bg-info text-dark' if animal.especie == 'Gato' else 'bg-secondary' }}">
+            {{ '🐱' if animal.especie == 'Gato' else '🐶' }} {{ animal.especie }}
+          </span>
+          <span class="text-muted small ms-1">{{ animal.raca }}</span>
+        </p>
+        <ul class="list-unstyled small mb-2">
+          <li><strong>Porte:</strong> {{ animal.porte }}</li>
+          <li><strong>Energia:</strong> {{ animal.energia }}</li>
+          <li><strong>Espaço mínimo:</strong> {{ animal.espaco_minimo }}</li>
+          <li><strong>Convive com crianças:</strong> {{ animal.social_criancas }}</li>
+          <li><strong>Com outros animais:</strong> {{ animal.social_animais }}</li>
+        </ul>
+        {% if animal.descricao %}<p class="card-text">{{ animal.descricao }}</p>{% endif %}
+      </div>
+      <div class="card-footer bg-white border-0 pb-3">
+        <a class="btn btn-success w-100" target="_blank" rel="noopener"
+          href="https://wa.me/{{ animal.whatsapp_doador }}?text={{ ('Olá! Vi o(a) ' ~ animal.nome ~ ' no AdotaMatch Comunitário e tenho interesse em adotar.') | urlencode }}">
+          Falar com o doador no WhatsApp
+        </a>
+      </div>
+    </div>
+  </div>
+  {% endmacro %}
+
+  {% macro select_opcoes(id, name, rotulo, valores) %}
+  <label for="{{ id }}" class="form-label">{{ rotulo }}</label>
+  <select class="form-select" id="{{ id }}" name="{{ name }}" required>
+    <option value="" selected disabled>Selecione...</option>
+    {% for v in valores %}<option>{{ v }}</option>{% endfor %}
+  </select>
+  {% endmacro %}
+
+  <nav class="navbar navbar-expand-lg navbar-dark navbar-adota">
+    <div class="container">
+      <a class="navbar-brand fw-bold" href="{{ url_for('index') }}">🐾 AdotaMatch Comunitário</a>
+      <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#menu" aria-controls="menu"
+        aria-expanded="false" aria-label="Abrir menu">
+        <span class="navbar-toggler-icon"></span>
+      </button>
+      <div class="collapse navbar-collapse" id="menu">
+        <ul class="navbar-nav ms-auto">
+          <li class="nav-item"><a class="nav-link" href="#match">Quero adotar</a></li>
+          <li class="nav-item"><a class="nav-link" href="#doacao">Quero doar</a></li>
+          <li class="nav-item"><a class="nav-link" href="#galeria">Galeria</a></li>
+          <li class="nav-item"><a class="nav-link" href="#mapa">Mapa de alertas</a></li>
+          <li class="nav-item"><a class="nav-link" href="{{ url_for('admin') }}">Administração</a></li>
+        </ul>
+      </div>
+    </div>
+  </nav>
+
+  <header class="hero py-5 mb-4">
+    <div class="container text-center">
+      <h1 class="display-6 fw-bold">AdotaMatch - Adoção Consciente de Cães e Gatos</h1>
+      <p class="lead mb-0">Encontre o companheiro que combina com a sua rotina, cadastre um animal para doação
+        ou marque no mapa um animal de rua que precisa de ajuda.</p>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="row">
+
+      {% with mensagens = get_flashed_messages(with_categories=true) %}
+      {% for categoria, msg in mensagens %}
+      <div class="col-12">
+        <div class="alert alert-{{ categoria }} alert-dismissible fade show" role="alert">
+          {{ msg }}
+          <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Fechar"></button>
+        </div>
+      </div>
+      {% endfor %}
+      {% endwith %}
+
+      <section class="col-12 secao" aria-label="Avaliação do site">
+        <div
+          class="alert alert-primary d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-2 mb-0">
+          <div>
+            <strong>Ajude a melhorar o AdotaMatch!</strong>
+            Responda nossa pesquisa rápida de avaliação (leva menos de 2 minutos).
+          </div>
+          {% if google_forms_url %}
+          <a class="btn btn-primary text-nowrap" href="{{ google_forms_url }}" target="_blank" rel="noopener">
+            Avaliar o site
+          </a>
+          {% endif %}
+        </div>
+      </section>
+
+      <section id="match" class="col-12 secao">
+        <div class="card shadow-sm">
+          <div class="card-body">
+            <h2 class="h4 mb-3">Quero Adotar: Encontre o seu Match Ideal</h2>
+            <form method="POST" action="{{ url_for('index') }}#galeria">
+              <div class="row">
+                <div class="col-md-6 mb-3">
+                  <label for="nome_adotante" class="form-label">Seu nome</label>
+                  <input type="text" class="form-control" id="nome_adotante" name="nome_adotante" maxlength="100"
+                    required>
+                </div>
+                <div class="col-md-6 mb-3">
+                  {{ select_opcoes('m_especie', 'especie', 'Quero adotar um', opcoes.especies) }}
+                </div>
+                <div class="col-sm-6 col-lg-3 mb-3">
+                  {{ select_opcoes('m_porte', 'porte', 'Porte preferido', opcoes.portes) }}
+                </div>
+                <div class="col-sm-6 col-lg-3 mb-3">
+                  {{ select_opcoes('m_energia', 'energia', 'Nível de energia', opcoes.energias) }}
+                </div>
+                <div class="col-sm-6 col-lg-3 mb-3">
+                  {{ select_opcoes('m_espaco', 'espaco', 'Onde você mora', opcoes.espacos) }}
+                </div>
+                <div class="col-sm-6 col-lg-3 mb-3">
+                  {{ select_opcoes('m_criancas', 'criancas', 'Há crianças em casa?', opcoes.sim_nao) }}
+                </div>
+              </div>
+              <button type="submit" name="buscar_match" value="1" class="btn btn-primary btn-lg w-100">Buscar
+                Match</button>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <section id="doacao" class="col-12 secao">
+        <div class="card shadow-sm">
+          <div class="card-body">
+            <h2 class="h4 mb-3">Quero Doar: Cadastrar Animal para Adoção</h2>
+            <form method="POST" action="{{ url_for('cadastrar_animal') }}" enctype="multipart/form-data">
+              <div class="row">
+                <div class="col-md-6 mb-3">
+                  <label for="nome_doador" class="form-label">Seu nome</label>
+                  <input type="text" class="form-control" id="nome_doador" name="nome_doador" maxlength="100" required>
+                </div>
+                <div class="col-md-6 mb-3">
+                  <label for="nome_animal" class="form-label">Nome do animal</label>
+                  <input type="text" class="form-control" id="nome_animal" name="nome_animal" maxlength="100" required>
+                </div>
+                <div class="col-md-6 mb-3">
+                  {{ select_opcoes('d_especie', 'especie', 'Espécie', opcoes.especies) }}
+                </div>
+                <div class="col-md-6 mb-3">
+                  <label for="raca" class="form-label">Raça (opcional)</label>
+                  <input type="text" class="form-control" id="raca" name="raca" maxlength="100"
+                    placeholder="Ex: SRD (Vira-lata), Siamês, Labrador...">
+                </div>
+                <div class="col-sm-6 col-lg-4 mb-3">
+                  {{ select_opcoes('d_porte', 'porte', 'Porte', opcoes.portes) }}
+                </div>
+                <div class="col-sm-6 col-lg-4 mb-3">
+                  {{ select_opcoes('d_energia', 'energia', 'Energia', opcoes.energias) }}
+                </div>
+                <div class="col-sm-6 col-lg-4 mb-3">
+                  {{ select_opcoes('d_espaco', 'espaco_minimo', 'Espaço mínimo', opcoes.espacos) }}
+                </div>
+                <div class="col-sm-6 col-lg-6 mb-3">
+                  {{ select_opcoes('d_criancas', 'social_criancas', 'Convive com crianças?', opcoes.sim_nao) }}
+                </div>
+                <div class="col-sm-12 col-lg-6 mb-3">
+                  {{ select_opcoes('d_social_animais', 'social_animais', 'Se dá bem com outros animais?',
+                  opcoes.social_animais) }}
+                </div>
+              </div>
+              <div class="mb-3">
+                <label for="descricao" class="form-label">Descrição</label>
+                <textarea class="form-control" id="descricao" name="descricao" rows="2"
+                  placeholder="Vacinas, castração, temperamento, cuidados especiais..."></textarea>
+              </div>
+              <div class="row">
+                <div class="col-md-6 mb-3">
+                  <label for="fotos_animal" class="form-label">Fotos (opcional, pode escolher várias)</label>
+                  <input type="file" class="form-control" id="fotos_animal" name="fotos" multiple accept="image/*"
+                    aria-describedby="fotosAjuda">
+                  <div id="fotosAjuda" class="form-text">PNG, JPG, WEBP ou GIF, até 8 fotos. Sem foto, usamos uma imagem
+                    padrão.</div>
+                </div>
+                <div class="col-md-6 mb-3">
+                  <label for="whatsapp" class="form-label">WhatsApp do doador</label>
+                  <input type="tel" class="form-control" id="whatsapp" name="whatsapp" required pattern="[0-9]{10,15}"
+                    inputmode="numeric" placeholder="5511999999999" aria-describedby="zapAjuda">
+                  <div id="zapAjuda" class="form-text">Somente números, com DDI e DDD (ex: 5511999999999).</div>
+                </div>
+              </div>
+              <button type="submit" class="btn btn-success btn-lg w-100">Cadastrar para adoção</button>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <section id="galeria" class="col-12 secao">
+        {% if resultados is not none %}
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+          <h2 class="h3 mb-0">Resultados do Match{% if nome_adotante %} para {{ nome_adotante }}{% endif %}
+            <small class="text-muted fs-6">({{ 'Gatos' if especie_busca == 'Gato' else 'Cães' }})</small>
+          </h2>
+          <a class="btn btn-outline-secondary" href="{{ url_for('index') }}#galeria">Ver todos os animais</a>
+        </div>
+        <p class="text-muted">
+          <span class="badge bg-success">75–100%</span> ótimo
+          <span class="badge bg-warning text-dark">50–74%</span> bom
+          <span class="badge bg-danger">0–49%</span> baixo
+        </p>
+        <div class="row g-4">
+          {% for animal in resultados %}
+          {{ card_animal(animal, 'match', animal.compatibilidade) }}
+          {% else %}
+          <div class="col-12">
+            <p>Ainda não há {{ 'gatos' if especie_busca == 'Gato' else 'cães' }} cadastrados para adoção.</p>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}
+        <h2 class="h3 mb-3">Galeria de Animais Disponíveis</h2>
+        <div class="row g-4">
+          {% for animal in animais %}
+          {{ card_animal(animal, 'galeria') }}
+          {% else %}
+          <div class="col-12">
+            <p>Nenhum animal cadastrado ainda. Seja o primeiro a cadastrar!</p>
+          </div>
+          {% endfor %}
+        </div>
+        {% endif %}
+      </section>
+
+      <section id="mapa" class="col-12 secao">
+        <div class="card shadow-sm">
+          <div class="card-body">
+            <h2 class="h4 mb-1">Mapa Comunitário de Alertas de Animais de Rua</h2>
+            <p class="text-muted">Viu um animal precisando de ajuda e não pode resgatar agora? Marque o local para que
+              protetores e ONGs possam encontrá-lo. Clique nos pinos para ver os detalhes.</p>
+
+            <div class="d-flex flex-wrap gap-2 mb-2">
+              <button type="button" id="btn-localizacao" class="btn btn-outline-primary">📍 Usar minha localização
+                atual</button>
+              <span id="status-localizacao" class="align-self-center small" role="status" aria-live="polite"></span>
+            </div>
+            <div id="mapa-casos" class="mb-4" role="application"
+              aria-label="Mapa com os alertas de animais de rua. Clique para marcar um novo local."></div>
+
+            <h3 class="h5">Adicionar Caso / Alerta no Mapa</h3>
+            <div class="alert alert-info py-2">
+              <strong>Clique em qualquer ponto do mapa acima para marcar a localização exata do animal.</strong>
+            </div>
+            <form id="form-caso" method="POST" action="{{ url_for('cadastrar_caso') }}" enctype="multipart/form-data"
+              novalidate>
+              <div class="row">
+                <div class="col-md-6 mb-3">
+                  <label for="caso_nome" class="form-label">Seu nome</label>
+                  <input type="text" class="form-control" id="caso_nome" name="nome_usuario" maxlength="100" required>
+                </div>
+                <div class="col-md-6 mb-3">
+                  <label for="caso_cpf" class="form-label">CPF</label>
+                  <input type="text" class="form-control" id="caso_cpf" name="cpf" required inputmode="numeric"
+                    maxlength="14" placeholder="000.000.000-00" autocomplete="off" aria-describedby="cpfAjuda">
+                  <div id="cpfAjuda" class="form-text">Usado só para identificar quem reportou. Não aparece no mapa.
+                  </div>
+                </div>
+              </div>
+              <div class="mb-3">
+                <label for="caso_titulo" class="form-label">Título</label>
+                <input type="text" class="form-control" id="caso_titulo" name="titulo" maxlength="150" required
+                  placeholder="Ex: Gata de rua com filhotes">
+              </div>
+              <div class="mb-3">
+                <label for="caso_descricao" class="form-label">Descrição</label>
+                <textarea class="form-control" id="caso_descricao" name="descricao" rows="3" required
+                  placeholder="Detalhes do local, condição do animal, ponto de referência..."></textarea>
+              </div>
+              <div class="row align-items-end">
+                <div class="col-6 col-md-3 mb-3">
+                  <label for="latitude" class="form-label">Latitude</label>
+                  <input type="text" class="form-control" id="latitude" name="latitude" readonly
+                    placeholder="Clique no mapa">
+                </div>
+                <div class="col-6 col-md-3 mb-3">
+                  <label for="longitude" class="form-label">Longitude</label>
+                  <input type="text" class="form-control" id="longitude" name="longitude" readonly
+                    placeholder="Clique no mapa">
+                </div>
+                <div class="col-md-6 mb-3">
+                  <div id="status-marcacao" class="fw-semibold text-danger" role="status" aria-live="polite">
+                    Nenhum local marcado ainda.
+                  </div>
+                </div>
+              </div>
+              <div class="mb-3">
+                <label for="fotos_caso" class="form-label">Fotos (opcional, pode escolher várias)</label>
+                <input type="file" class="form-control" id="fotos_caso" name="fotos" multiple accept="image/*">
+              </div>
+              <div id="erro-caso" class="alert alert-danger d-none" role="alert"></div>
+              <button type="submit" class="btn btn-warning btn-lg w-100">Adicionar alerta no mapa</button>
+            </form>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <footer class="bg-dark text-light py-3 text-center">
+    <small>AdotaMatch Comunitário — adoção consciente de cães e gatos</small>
+  </footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    (function () {
+      const casos = {{ casos| tojson
+    }};
+    const mapa = L.map('mapa-casos').setView([-29.6842, -53.8069], 13);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+    }).addTo(mapa);
+
+    function montarPopup(caso) {
+      const box = document.createElement('div');
+      box.className = 'popup-caso';
+      const titulo = document.createElement('strong');
+      titulo.textContent = caso.titulo;
+      const desc = document.createElement('p');
+      desc.className = 'mb-1 mt-1';
+      desc.textContent = caso.descricao;
+      const meta = document.createElement('small');
+      meta.className = 'text-muted d-block mb-1';
+      meta.textContent = 'Reportado por ' + caso.nome_usuario + ' em ' + caso.data;
+      box.append(titulo, desc, meta);
+      caso.fotos.forEach(function (url, i) {
+        const a = document.createElement('a');
+        a.href = url; a.target = '_blank'; a.rel = 'noopener';
+        const img = document.createElement('img');
+        img.src = url;
+        img.alt = 'Foto ' + (i + 1) + ' do caso: ' + caso.titulo;
+        a.appendChild(img);
+        box.appendChild(a);
+      });
+      return box;
+    }
+
+    casos.forEach(function (caso) {
+      L.marker([caso.lat, caso.lng], { title: caso.titulo, alt: caso.titulo })
+        .addTo(mapa)
+        .bindPopup(montarPopup(caso));
+    });
+
+    const campoLat = document.getElementById('latitude');
+    const campoLng = document.getElementById('longitude');
+    const statusMarcacao = document.getElementById('status-marcacao');
+    const iconeNovo = L.icon({
+      iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
+      shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
+      iconSize: [25, 41], iconAnchor: [12, 41], className: 'marcador-novo'
+    });
+    let marcadorNovo = null;
+
+    function marcarLocal(latlng) {
+      if (marcadorNovo) { marcadorNovo.setLatLng(latlng); }
+      else {
+        marcadorNovo = L.marker(latlng, { icon: iconeNovo, title: 'Novo alerta', zIndexOffset: 1000 }).addTo(mapa);
+        marcadorNovo.getElement().style.filter = 'hue-rotate(150deg) saturate(2)';
+      }
+      marcadorNovo.bindTooltip('Novo alerta aqui', { permanent: true, direction: 'top', offset: [0, -40] }).openTooltip();
+      campoLat.value = latlng.lat.toFixed(7);
+      campoLng.value = latlng.lng.toFixed(7);
+      statusMarcacao.textContent = '✅ Localização selecionada!';
+      statusMarcacao.className = 'fw-semibold text-success';
+      document.getElementById('erro-caso').classList.add('d-none');
+    }
+
+    mapa.on('click', function (e) { marcarLocal(e.latlng); });
+
+    const statusLoc = document.getElementById('status-localizacao');
+    document.getElementById('btn-localizacao').addEventListener('click', function () {
+      if (!navigator.geolocation) {
+        statusLoc.textContent = 'Seu navegador não permite obter a localização.';
+        return;
+      }
+      statusLoc.textContent = 'Obtendo localização...';
+      navigator.geolocation.getCurrentPosition(function (pos) {
+        const latlng = L.latLng(pos.coords.latitude, pos.coords.longitude);
+        mapa.setView(latlng, 16);
+        marcarLocal(latlng);
+        statusLoc.textContent = 'Mapa centralizado na sua localização (ajuste o pino clicando no mapa, se precisar).';
+      }, function () {
+        statusLoc.textContent = 'Não foi possível obter sua localização. Clique no mapa para marcar o local.';
+      }, { enableHighAccuracy: true, timeout: 10000 });
+    });
+
+
+    function cpfValido(c) {
+      if (c.length !== 11 || /^(\d)\1{10}$/.test(c)) { return false; }
+      for (let t = 9; t < 11; t++) {
+        let soma = 0;
+        for (let i = 0; i < t; i++) { soma += Number(c[i]) * (t + 1 - i); }
+        if (((soma * 10) % 11) % 10 !== Number(c[t])) { return false; }
+      }
+      return true;
+    }
+    document.getElementById('caso_cpf').addEventListener('input', function () {
+      const d = this.value.replace(/\D/g, '').slice(0, 11);
+      this.value = d.replace(/^(\d{3})(\d)/, '$1.$2').replace(/^(\d{3})\.(\d{3})(\d)/, '$1.$2.$3')
+        .replace(/\.(\d{3})(\d{1,2})$/, '.$1-$2');
+    });
+
+    const form = document.getElementById('form-caso');
+    form.addEventListener('submit', function (e) {
+      const erro = document.getElementById('erro-caso');
+      const faltando = [];
+      form.querySelectorAll('[required]').forEach(function (campo) {
+        if (!campo.value.trim()) { faltando.push(form.querySelector('label[for="' + campo.id + '"]').textContent); }
+      });
+      const cpf = document.getElementById('caso_cpf').value.replace(/\D/g, '');
+      if (cpf && !cpfValido(cpf)) { faltando.push('CPF válido'); }
+      if (!campoLat.value || !campoLng.value) { faltando.push('Localização no mapa'); }
+      if (faltando.length) {
+        e.preventDefault();
+        erro.textContent = 'Preencha antes de enviar: ' + faltando.join(', ') + '.';
+        erro.classList.remove('d-none');
+        if (!campoLat.value) { document.getElementById('mapa-casos').scrollIntoView({ behavior: 'smooth' }); }
+      }
+    });
+}) ();
+  </script>
+</body>
+
+</html>

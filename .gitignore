@@ -1,0 +1,7 @@
+.venv/
+.env
+__pycache__/
+*.pyc
+mysite/static/uploads/*/*
+!mysite/static/uploads/*/.gitkeep
+*.db
